@@ -14,10 +14,10 @@ export function setup(units){
  prepare(units);
  return index;
 }
-export function scope(units,{field,tier,target,rank}){
+export function scope(units,{field,tier,target,rank,stream}){
  const allowed=new Set();
  if(!target)for(const u of units)for(const n of u.members)
-   if(n.status&&(!field||field===n.field)&&(!tier||tier===n.status))allowed.add(n.id);
+   if(n.status&&(!stream||u.stream===stream)&&(!field||field===n.field)&&(!tier||tier===n.status))allowed.add(n.id);
  return schedulePlan(units,{target,allowed,order:rank});
 }
 export const taskKey=u=>'physlib-lemma:'+JSON.stringify([...u.files].sort());
@@ -33,4 +33,38 @@ export function wavePage(group,page,size=12,limit=36){
  const ids=new Set(tasks.map(t=>t.i));
  for(const id of context)if(ids.size<limit)ids.add(id);
  return {ids,tasks,pages,current,offset,omitted:context.size+tasks.length-ids.size};
+}
+
+// Partition the entire graph before filtering so shared helpers connect goals
+// across fields. Use a declaration name in URLs instead of a mutable rank.
+export function workstreams(units){
+ const seen=new Set(),groups=[];
+ for(const start of units){
+   if(seen.has(start.i))continue;
+   const queue=[start];
+   seen.add(start.i);
+   const s={id:null,size:0,ready:0,waves:0,impact:0,goals:0};
+   for(const u of queue){
+     s.size++;
+     s.waves=Math.max(s.waves,u.wave);
+     if(!u.blocked&&!u.deps.length){
+       s.ready++;
+       s.impact+=u.score;
+     }
+     for(const n of u.members)if(n.status){
+       s.goals++;
+       if(s.id===null||n.id<s.id)s.id=n.id;
+     }
+     for(const j of [...u.deps,...u.out])if(!seen.has(j)){
+       seen.add(j);queue.push(units[j]);
+     }
+   }
+   s.id??=start.files[0];
+   for(const u of queue)u.stream=s.id;
+   groups.push(s);
+ }
+ return groups.sort((a,b)=>a.id.localeCompare(b.id)).map((s,i)=>({...s,number:i+1}));
+}
+export function rankStreams(groups,key){
+ return [...groups].sort((a,b)=>b[key]-a[key]||b.size-a.size||a.number-b.number);
 }

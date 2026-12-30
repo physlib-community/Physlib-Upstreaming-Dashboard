@@ -166,3 +166,16 @@ These plans preserve the current proof. They do not certify destination
 compilation, detect every elaboration dependency or optimise proof rewrites.
 Assignments, notes and status are local to this browser under a separate
 `physlib-lemma:` key. Export the complete selection as CSV to share it.
+
+### Lemma workstreams
+
+The roadmap and planner compute weakly connected components before applying
+filters. Two goals sharing a helper belong to the same stream even across fields.
+Stream metrics cover the entire component. The summary below the filters
+counts only selected goals and their prerequisites. Ready tasks have no pending
+dependencies or review flags. Immediate impact counts unblocked tasks whose
+sole prerequisite is ready now. Sort by size, immediate impact or ready tasks.
+
+Open a target and choose **Show full stream** to explore related work.
+Stream numbers are snapshot-specific. Links and CSV exports use a representative
+lemma name as an anchor. If it disappears, reset the filter to select a new stream.

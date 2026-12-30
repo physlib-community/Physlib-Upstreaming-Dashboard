@@ -1,4 +1,4 @@
-import {setup,scope,taskKey,wavePage} from './lemma-plan.js';
+import {setup,scope,taskKey,wavePage,workstreams,rankStreams} from './lemma-plan.js';
 import {draw,label} from './atlas.js';
 import {csvCell} from './plan.js';
 
@@ -6,8 +6,20 @@ const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const planner=!!$('board'),params=new URLSearchParams(location.search);
 const statuses=['To do','In progress','In review','On hold','Done'];
-const filters=['field','tier','rank'],trail=[],saved=new Map();
-let page=1;
+const filters=['field','tier','rank','streamOrder','stream'],trail=[],saved=new Map();
+let page=1,streams;
+function streamOptions(value){
+ const select=$('stream');
+ select.replaceChildren(new Option('All workstreams ('+streams.size+')','',true,true));
+ for(const s of rankStreams([...streams.values()],$('streamOrder').value)){
+   const text='Stream '+s.number+' · '+s.size+' tasks · '+s.waves+' waves · '+s.ready+' ready · '+s.impact+' unlocks · '+s.id;
+   select.add(new Option(text,s.id));
+ }
+ if(value&&!streams.has(value))select.add(new Option('Workstream unavailable in this revision',value));
+ select.value=value;
+}
+function streamNumber(u){return streams.get(u.stream).number}
+
 let units,index,revision,plan,rows,wave,overview,target=params.get('target')||'';
 const name=u=>u.files.join(' + ');
 const flag=u=>u.blocked?'Review required':u.members.some(n=>n.prs.length)?'PR overlap':'';
@@ -23,11 +35,12 @@ function url(page,id=target){
  const q=new URLSearchParams();
  if(id)q.set('target',id);
  for(const k of filters)if($(k).selectedIndex>0)q.set(k,$(k).value);
+ if(id&&index.has(id))q.set('stream',index.get(id).stream);
  return 'lemma-'+page+'.html?'+q;
 }
 function card(u){
  const m=meta(u);
- return '<button class="ticket" data-task="'+u.i+'"><span class="row"><b>Wave '+u.wave+' · '+(plan.roots.has(u.i)?'Goal':'Prerequisite')+'</b><small>'+esc(m.status)+'</small></span><strong>'+esc(name(u))+'</strong><small>'+u.deps.length+' required · '+u.score+' unlocked · '+esc(m.owner||u.credits.join(', '))+'</small><span class="flag">'+flag(u)+'</span></button>';
+ return '<button class="ticket" data-task="'+u.i+'"><span class="row"><b>Stream '+streamNumber(u)+' · Wave '+u.wave+' · '+(plan.roots.has(u.i)?'Goal':'Prerequisite')+'</b><small>'+esc(m.status)+'</small></span><strong>'+esc(name(u))+'</strong><small>'+u.deps.length+' required · '+u.score+' unlocked · '+esc(m.owner||u.credits.join(', '))+'</small><span class="flag">'+flag(u)+'</span></button>';
 }
 function fill(el,group,offset=0){
  el.insertAdjacentHTML('beforeend',group.slice(offset,offset+40).map(card).join(''));
@@ -76,12 +89,20 @@ function choose(k){
 function render(){
  $('suggestions').replaceChildren();
  $('query').value=target;
- plan=scope(units,{target,field:$('field').value,tier:$('tier').value,rank:$('rank').value});
+ const stream=$('stream').value,s=streams.get(stream);
+ $('stream-info').textContent=s?'Entire stream '+s.number+' · '+s.goals+' lemma goals · '+s.size+' tasks · '+s.waves+' waves · '+s.ready+' ready · '+s.impact+' immediate unlocks':
+   stream?'This workstream is absent. Reset to see all streams.':'Independent groups include shared prerequisites. Immediate unlocks count tasks with exactly one prerequisite that is ready now.';
+ plan=scope(units,{target,stream,field:$('field').value,tier:$('tier').value,rank:$('rank').value});
  rows=plan.waves.flat().map(u=>({...u,level:u.wave,pending:u.deps,unlocks:u.score,ready:!u.blocked&&!u.deps.length}));
  $('target').textContent=target?(index.has(target)?'Target · ':'Target absent from this revision · ')+target:'';
+ if(target&&s){
+   const expand=document.createElement('button');expand.className='button secondary';expand.textContent='Show full stream '+s.number;
+   expand.onclick=()=>{target='';$('tier').value=$('field').value='';render()};
+   $('target').append(' ',expand);
+ }
  if(!rows.length&&!target)$('target').textContent='No matching lemmas. Try clearing filters.';
  $('counts').textContent=plan.roots.size+(plan.roots.size===1?' goal + ':' goals + ')+(rows.length-plan.roots.size)+' prerequisite group'+(rows.length-plan.roots.size===1?'':'s');
- $('summary').innerHTML=[[rows.length,'tasks'],[plan.waves.length,'waves'],[rows.filter(u=>u.ready).length,'dependency-ready'],[rows.filter(u=>u.blocked).length,'need review'],[new Set(rows.flatMap(u=>u.members.map(n=>n.path).filter(Boolean))).size,'source files']].map(([n,s])=>'<span><b>'+n.toLocaleString('en-GB')+'</b>'+s+'</span>').join('');
+ $('summary').innerHTML=[[new Set(rows.map(u=>u.stream)).size,'workstreams'],[rows.length,'tasks'],[plan.waves.length,'waves'],[rows.filter(u=>u.ready).length,'dependency-ready'],[rows.filter(u=>u.blocked).length,'need review'],[new Set(rows.flatMap(u=>u.members.map(n=>n.path).filter(Boolean))).size,'source files']].map(([n,s])=>'<span><b>'+n.toLocaleString('en-GB')+'</b>'+s+'</span>').join('');
  $('switch').href=url(planner?'roadmaps':'planner');
  $('switch').textContent=planner?'← Lemma roadmap':'Plan this for upstreaming →';
  $('export').disabled=!rows.length;
@@ -102,6 +123,7 @@ function render(){
 function focus(id){
  $('task').close();target=id;
  $('field').value=$('tier').value='';
+ $('stream').value=index.get(id)?.stream||'';
  render();
 }
 function links(ids){
@@ -111,7 +133,7 @@ function inspect(u){
  if(trail.at(-1)!==u.i)trail.push(u.i);
  $('previous').hidden=trail.length<2;
  const m=meta(u);
- $('content').innerHTML='<div class="breadcrumb">Wave '+u.wave+' · '+u.score+' unlocked</div><h2 id="title">'+esc(name(u))+'</h2>'+
+ $('content').innerHTML='<div class="breadcrumb">Stream '+streamNumber(u)+' · Wave '+u.wave+' · '+u.score+' unlocked</div><h2 id="title">'+esc(name(u))+'</h2>'+
  '<a class="button" href="'+esc(url(planner?'roadmaps':'planner',u.files[0]))+'">'+(planner?'View graph':'Open planner')+'</a> <button class="button secondary" id="isolate">Focus this task</button>'+
  (u.blocked?'<p class="flag">Review this task or a prerequisite before moving it.</p>':'')+
  (u.count>1?'<p>Mutually dependent declarations must move together.</p>':'')+
@@ -136,10 +158,10 @@ function inspect(u){
  $('task').scrollTop=0;
 }
 function download(){
- const lines=[['Wave','Role','Declaration','Source','Line','Author','Statement needs','Proof or definition needs','Review','PRs','Owner','Status','Notes','Revision']];
+ const lines=[['Stream','Stream anchor','Wave','Role','Declaration','Source','Line','Author','Statement needs','Proof or definition needs','Review','PRs','Owner','Status','Notes','Revision']];
  for(const u of rows)for(const n of u.members){
    const m=meta(u);
-   lines.push([u.wave,plan.roots.has(u.i)?'Goal':'Prerequisite',n.id,n.path,n.line,n.author,n.statement.join(' | '),n.proof.join(' | '),n.risks.join(', ')||flag(u),n.prs.join(', '),m.owner,m.status,m.notes,revision]);
+   lines.push([streamNumber(u),u.stream,u.wave,plan.roots.has(u.i)?'Goal':'Prerequisite',n.id,n.path,n.line,n.author,n.statement.join(' | '),n.proof.join(' | '),n.risks.join(', ')||flag(u),n.prs.join(', '),m.owner,m.status,m.notes,revision]);
  }
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([lines.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
@@ -151,22 +173,28 @@ async function start(){
  ({units,revision}=await response.json());
  if(!units?.length||!/^[a-f0-9]{40}$/.test(revision))throw Error('Invalid snapshot');
  index=setup(units);
+ streams=new Map(workstreams(units).map(s=>[s.id,s]));
  for(const f of [...new Set(units.flatMap(u=>u.fields))].sort())$('field').add(new Option(label(f),f));
  for(const k of filters){
-   $(k).value=params.get(k)||'';
+   if(k==='stream')streamOptions(index.get(target)?.stream||params.get(k)||'');
+   else $(k).value=params.get(k)||'';
    if($(k).selectedIndex<0)$(k).selectedIndex=0;
-   $(k).onchange=()=>{if(k!=='rank')target='';render()};
+   $(k).onchange=()=>{
+     if(k==='streamOrder')streamOptions($('stream').value);
+     else if(k!=='rank')target='';
+     render();
+   };
  }
  $('source').textContent='Physlib '+revision.slice(0,12)+' · Full statement and proof dependencies · Six-hour refresh';
  $('query').oninput=()=>{
    const q=$('query').value.trim().toLowerCase();
    if(!q){$('suggestions').replaceChildren();return}
-   const found=units.flatMap(u=>u.members).filter(n=>n.id.toLowerCase().includes(q)||n.path?.toLowerCase().includes(q));
+   const found=units.filter(u=>!$('stream').value||u.stream===$('stream').value).flatMap(u=>u.members).filter(n=>n.id.toLowerCase().includes(q)||n.path?.toLowerCase().includes(q));
    found.sort((a,b)=>Number(b.id.toLowerCase()===q)-Number(a.id.toLowerCase()===q)||Number(!!b.status)-Number(!!a.status)||a.id.localeCompare(b.id));
    $('suggestions').innerHTML=found.slice(0,10).map(n=>'<button class="ref" data-goal="'+esc(n.id)+'">'+esc(n.id)+' · '+(n.status?'Lemma':'Helper')+'</button>').join('')||'No matching declaration';
  };
  $('filters').onsubmit=e=>{e.preventDefault();$('suggestions').querySelector('button')?.click()};
- $('filters').onreset=()=>setTimeout(()=>focus(''),0);
+ $('filters').onreset=()=>setTimeout(()=>{streamOptions('');focus('')},0);
  $('export').onclick=download;
  $('previous').onclick=()=>{trail.pop();inspect(units[trail.at(-1)])};
  $('close').onclick=()=>$('task').close();

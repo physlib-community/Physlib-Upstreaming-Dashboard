@@ -46,3 +46,21 @@ test('wave previews include every task once, limit context and count shared omis
  assert.equal(wavePage(group,999).current,11);
  assert.deepEqual(Array.from({length:first.pages},(_,i)=>wavePage(group,i+1).tasks).flat(),group);
 });
+import {workstreams,rankStreams} from '../site/lemma-plan.js';
+test('shared helpers connect goals across fields without merging isolated or blocked goals',()=>{
+ const units=['Z','A','helper','B','C'].map((id,i)=>({
+   i,members:[{id,status:i===2?undefined:'proof',field:String(i)}],
+   deps:i<2?[2]:[],out:i===2?[0,1]:[],wave:i<2?2:1,blocked:i===4
+ }));
+ setup(units);
+ const streams=workstreams(units);
+ assert.deepEqual(streams.map(s=>s.id),['A','B','C']);
+ assert.deepEqual(streams[0],{id:'A',number:1,goals:2,size:3,ready:1,waves:2,impact:2});
+ assert.equal(streams[2].ready,0);
+ assert.deepEqual([...scope(units,{field:'0',stream:'A'}).included],[0,2]);
+ assert.equal(scope(units,{stream:'B'}).included.size,1);
+ assert.equal(scope(units,{stream:'missing'}).included.size,0);
+ assert.equal(rankStreams(streams,'impact')[0].id,'A');
+ assert.equal(rankStreams(streams,'size')[0].size,3);
+ assert.equal(rankStreams(streams,'ready').at(-1).id,'C');
+});

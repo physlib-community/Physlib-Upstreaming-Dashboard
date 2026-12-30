@@ -19,6 +19,10 @@
 <div id="source" class="source" role="status">Loading declaration dependencies…</div></section>
 <section class="panel">
 <form id="filters" class="filters">
+<div class="stream-controls">
+<label>Workstream<select id="stream"><option value="">All workstreams</option></select></label>
+<label>Sort workstreams<select id="streamOrder"><option value="size">Largest first</option><option value="impact">Most immediate unlocks</option><option value="ready">Most ready tasks</option></select></label>
+<small id="stream-info" aria-live="polite"></small></div>
 <label>Field<select id="field"><option value="">All fields</option></select></label>
 <label>Goals<select id="tier"><option value="">All lemmas</option><option value="candidate">Core candidates</option><option value="proof">Proof needs Alpha</option><option value="statement">Statement needs Alpha</option><option value="other">No core reference</option><option value="unknown">Check proof</option></select></label>
 <label>Rank within waves<select id="rank"><option value="impact">Most unlocks</option><option value="reach">Direct dependants</option><option value="age">Oldest first</option><option value="small">Smallest group</option></select></label>
